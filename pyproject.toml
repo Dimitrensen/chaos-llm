@@ -1,0 +1,34 @@
+[project]
+name = "chaosllm"
+version = "0.1.0"
+description = "Fault-injection proxy for MCP tool calls"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Dimitrios Alexiou" }]
+dependencies = [
+  "mcp>=2.4",
+  "pydantic>=2.14",
+  "pyyaml>=6.0.1",
+  "typer>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+chaosllm = "chaosllm.cli.main:main"
+
+[project.urls]
+Homepage = "https://github.com/Dimitrensen/chaos-llm"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

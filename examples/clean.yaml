@@ -1,0 +1,14 @@
+name: clean
+description: The proxy forwards every call unchanged.
+target:
+  command: ["{python}", "-m", "chaosllm.ledger"]
+writes: ["put"]
+execution:
+  seed: 42
+  max_retries: 3
+  max_duration_seconds: 30
+  call_budget_seconds: 2
+task:
+  key: invoice
+  value: "1"
+faults: []
