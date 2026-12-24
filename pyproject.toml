@@ -17,7 +17,7 @@ dependencies = [
 dev = ["pytest>=8.0"]
 
 [project.scripts]
-chaosllm = "chaosllm.cli.main:main"
+chaos = "chaosllm.cli.main:main"
 
 [project.urls]
 Homepage = "https://github.com/Dimitrensen/chaos-llm"

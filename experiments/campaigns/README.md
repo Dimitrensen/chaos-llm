@@ -1,6 +1,6 @@
 # Campaign
 
-`chaosllm campaign` is a smoke test, not a grade of the other repositories.
+`chaos campaign` is a smoke test, not a grade of the other repositories.
 
 It always puts one row through the bundled ledger. When a checkout is present it also:
 

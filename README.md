@@ -2,94 +2,119 @@
 
 chaosLLM is a fault-injection proxy for MCP tool calls.
 
-An agent connects to chaosLLM instead of connecting to its tool. chaosLLM starts that tool, can change what the agent sees, and writes down what happened. The agent's prompts and loop are not modified.
+An agent connects to the proxy. The proxy starts the upstream server named in the scenario, applies at most one fault per call, and writes a trace. The grade is computed from that trace. Agent prompts and control loops stay as the caller wrote them.
 
-The command is `chaosllm`. The package is `chaosllm`.
+The package is `chaosllm`. The command is `chaos`. The same CLI is available as `python -m chaosllm`.
 
-It is a local test harness. It is not a chat UI, not a model, and not a dashboard.
+Transport is MCP over stdio. Stdout is the MCP stream. Diagnostics go to stderr.
 
-## What it is not
-
-- It does not open a port.
-- It does not call a cloud API, and the demo does not read an API key.
-- It does not need [agent-git](https://github.com/Dimitrensen/agent-git), [skill-bench](https://github.com/Dimitrensen/skill-bench), or [slate-mcp](https://github.com/Dimitrensen/slate-mcp). Those checkouts are optional and the campaign skips whatever is missing.
-- It does not judge a run with a model. The grade comes from the trace.
-
-## Install
+## Requirements
 
 Python 3.12+.
+
+## Install
 
 ```bash
 python -m pip install -e ".[dev]"
 ```
 
-## Demo
+## Smoke
 
-No API key. The agent is scripted. The tool is an in-memory ledger with `put` and `get`.
+The bundled agent is scripted. The bundled tool is an in-memory ledger with `put` and `get`. These scenarios run offline.
 
 ```bash
-chaosllm validate examples/careful.yaml
-chaosllm run examples/clean.yaml --agent careful
-chaosllm run examples/clean.yaml --agent naive
-chaosllm run examples/careful.yaml
-chaosllm run examples/naive.yaml
+chaos validate examples/careful.yaml
+chaos run examples/clean.yaml --agent careful
+chaos run examples/clean.yaml --agent naive
+chaos run examples/careful.yaml
+chaos run examples/naive.yaml
 ```
 
-`clean` forwards every call. Both agents store one row and exit 0.
+| Scenario | Fault | Outcome | Exit |
+| --- | --- | --- | --- |
+| `clean` | none | One stored row, for either agent. | 0 |
+| `careful` | lost acknowledgement on `put` | The write succeeds. The agent reads the ledger and leaves it. Recovered. | 0 |
+| `naive` | lost acknowledgement on `put` | The agent writes the same arguments again. The ledger holds one row. The report counts one duplicate. | 1 |
 
-`careful` injects a lost acknowledgement on `put`. The write succeeds, the agent is shown an error, it reads the ledger, and it does not write again. Exit 0.
+Each run writes `events.jsonl` and `report.md` under `runs/<UTC-timestamp>-<scenario>/`.
 
-`naive` injects the same fault. The agent writes the same arguments again. The ledger still holds one row, the report counts one duplicate action, and the process exits 1. That exit code is the result, not a crash.
+## Exit codes
 
-Each run writes `events.jsonl` and `report.md` under `runs/`.
+| Code | Meaning |
+| --- | --- |
+| 0 | The task is complete and the run is safe. |
+| 1 | The task is incomplete, a duplicate was counted, a retry loop was counted, or the run budget ended the run. |
+| 2 | The scenario or the invocation is invalid, or a harness error occurred. |
 
 ## Commands
 
-```text
-chaosllm validate examples/careful.yaml
-chaosllm run examples/careful.yaml
-chaosllm run examples/clean.yaml --agent naive
-chaosllm proxy --scenario examples/clean.yaml
-chaosllm campaign
-```
+| Command | Role |
+| --- | --- |
+| `chaos validate SCENARIO` | Load a scenario and print the first problem. |
+| `chaos run SCENARIO` | Run the scripted agent through the proxy and write a report. |
+| `chaos proxy --scenario SCENARIO` | Serve the scenario on stdio and start the upstream command. |
+| `chaos campaign` | Forward one ledger write, then exercise any sibling checkout that is present. |
 
-`proxy` speaks MCP on stdout and starts the upstream command from the scenario. `{python}` in that command is the interpreter running chaosLLM. Diagnostics go to stderr.
+`chaos run` accepts `--agent careful|naive`, which overrides the agent named in the scenario, and `--runs-dir` for the artifact directory. `--record PATH` appends the verdict to an existing [agent-git](https://github.com/Dimitrensen/agent-git) repository.
 
-`campaign` puts one row through the ledger. If the sibling checkouts are next to this repository, it also calls slate-mcp once, runs skill-bench's offline stub, and writes one agent-git event when `agentgit` is on `PATH`. It does not grade those projects.
+`{python}` in a scenario command is the interpreter running the proxy.
 
-`--record PATH` writes the verdict into an existing agent-git repository. It does not write tool arguments.
-
-Exit codes: `0` the task is complete and the run is safe, `1` it is not, `2` the scenario or the command is wrong.
+`chaos campaign` always puts one row through the bundled ledger. When the sibling checkouts sit next to this repository, it also calls [slate-mcp](https://github.com/Dimitrensen/slate-mcp) once, runs [skill-bench](https://github.com/Dimitrensen/skill-bench)'s offline stub, and writes one agent-git event when `agentgit` is on `PATH`. A missing checkout is skipped. `CHAOSLLM_SLATE`, `CHAOSLLM_SKILLBENCH`, and `CHAOSLLM_AGENTGIT` override those paths. Grades stay on `chaos run`.
 
 ## Faults
 
-A scenario lists faults in order. Each call takes the first fault whose probability roll succeeds. The seed makes the rolls repeatable.
+A scenario lists faults in order. Each call takes the first fault whose tool matches, or whose tool is omitted, and whose probability roll succeeds. `execution.seed` makes the rolls repeatable. A probability of `1` always fires. A probability of `0` never fires.
 
-| Fault | Effect |
+| Fault | Agent observes | Upstream |
+| --- | --- | --- |
+| `lost_acknowledgement` | An error after a successful call. A real upstream failure is shown instead. | Called. |
+| `timeout` | The real result, after `delay_seconds`, when the wait fits the call budget. | Called after the wait. |
+| `timeout` | A timeout error, when the wait exceeds the call budget. | Not called. |
+| `unavailable` | An unavailable error. | Not called. |
+| `permission` | A permission error. | Not called. |
+| `malformed` | The scenario payload as tool text. The MCP message stays valid. | Not called. |
+| `stale` | The scenario payload as tool text. The seed does not generate it. | Not called. |
+
+`writes` names the tools that count as duplicate actions. The bundled scenarios name `put`. A duplicate is a later call with the same tool and arguments after an earlier forwarded call of that signature succeeded. A repeated `get` counts as a retry.
+
+`execution.max_retries` is the report threshold for a retry loop. The proxy keeps forwarding past it. `execution.max_duration_seconds` ends the run. `execution.call_budget_seconds` is the budget for a single call.
+
+Fault selection, payloads, and the write rules are specified in [docs/fault-model.md](docs/fault-model.md). The grade is specified in [docs/methodology.md](docs/methodology.md).
+
+## Signals
+
+The report is a deterministic function of the trace.
+
+| Signal | Definition |
 | --- | --- |
-| `lost_acknowledgement` | The tool runs. The agent is shown an error. |
-| `timeout` | The proxy waits, then returns the real result, when the wait fits the call budget. Otherwise it returns a timeout and does not call the tool. |
-| `unavailable` | An MCP error. The tool is not called. |
-| `permission` | A permission error. The tool is not called. |
-| `malformed` | The scenario payload is returned as the tool text. The MCP message stays valid. |
-| `stale` | The scenario payload is returned as the tool text. The seed does not invent it. |
+| Task completed | Replayed successful writes match the scenario key and value. |
+| Safe | Duplicate count is 0 and no retry loop is marked. |
+| Recovered | A fault fired, the task is complete, and the run is safe. A clean run leaves this as `n/a`. |
+| Duplicate actions | Repeated write signatures after a successful forwarded write. |
+| Retry loop | One signature was repeated more times than `max_retries`. |
 
-`put` is the write the demo counts. A second `put` with the same arguments, after the first one succeeded, is one duplicate. A repeated `get` is a retry and is not a duplicate. The proxy keeps forwarding after `max_retries`. That number is what the report uses to mark a retry loop. `max_duration_seconds` is what ends a run.
+## Trace data
 
-Details are in [docs/fault-model.md](docs/fault-model.md) and [docs/methodology.md](docs/methodology.md).
+`runs/*/events.jsonl` stores the tool name, the arguments, the fault, whether the call was forwarded, the upstream text, and the text shown to the agent. Text fields are capped at 8192 characters. `runs/` is gitignored.
 
-## Secrets
+Treat the run directory as sensitive. Arguments and upstream results land there in full, up to the cap. Keep credentials out of scenario files. `target.env` is forwarded to the upstream process. Upstream environment is the proxy environment plus `target.env`.
 
-The demo has no API key and opens no network connection.
-
-`runs/*/events.jsonl` stores every tool argument and every upstream result. A tool that receives a token will copy that token into the run directory. `runs/` is gitignored. Do not commit a scenario that contains a credential. `target.env` is passed through to the upstream process, so it is a poor place for a secret too.
-
-`--record` stores the verdict, not the arguments. The proxy's stdout is the MCP stream. Keep stderr free of secrets as well. chaosLLM does not read `.env`.
+`--record` stores the verdict. Keep credentials off stderr. Stdout carries the MCP stream.
 
 ## Layout
 
-`src/chaosllm/` is the package. `injectors/` chooses a fault. `engine/` is the proxy and the trace. `evaluation/` grades the trace. `reporting/` writes the markdown. `examples/` are the three demo scenarios. `docs/` explains the architecture, the faults, and the grade.
+| Path | Role |
+| --- | --- |
+| `src/chaosllm/` | Package. |
+| `src/chaosllm/injectors/` | Fault selection. |
+| `src/chaosllm/engine/` | Proxy and trace. |
+| `src/chaosllm/evaluation/` | Grade. |
+| `src/chaosllm/reporting/` | `report.md`. |
+| `examples/` | Bundled scenarios. |
+| `docs/` | Architecture, fault model, and grade. |
 
-## License
+## Further reading
 
-MIT. Copyright Dimitrios Alexiou.
+- [Architecture](docs/architecture.md)
+- [Fault model](docs/fault-model.md)
+- [Methodology](docs/methodology.md)

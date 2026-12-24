@@ -1,1 +1,1 @@
-"""The chaosllm command."""
+"""The chaos command."""

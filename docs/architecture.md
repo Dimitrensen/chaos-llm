@@ -1,16 +1,16 @@
 # Architecture
 
-chaosLLM is a stdio MCP proxy. An agent connects to `chaosllm proxy`. The proxy starts the upstream server named in the scenario and applies at most one fault to each tool call.
+chaosLLM is a stdio MCP proxy. An agent connects to `chaos proxy`. The proxy starts the upstream server named in the scenario and applies at most one fault to each tool call.
 
 ```text
 agent
   |  MCP on stdio
-chaosllm proxy
+chaos proxy
   |  MCP on stdio
 upstream tool
 ```
 
-`chaosllm run` uses that same path. It starts the proxy as a child process, connects a scripted agent to it, and the proxy starts the bundled ledger. Three processes, one scenario file.
+`chaos run` uses that same path. It starts the proxy as a child process, connects a scripted agent to it, and the proxy starts the bundled ledger. Three processes, one scenario file.
 
 The ledger keeps one row per key in memory for the life of its process. A second `put` for the same key replaces the value. It does not add a row.
 
@@ -32,10 +32,10 @@ Diagnostics from the proxy go to stderr. Stdout is the MCP stream.
 
 | Command | Role |
 | --- | --- |
-| `chaosllm validate` | Load a scenario and report the first problem. |
-| `chaosllm run` | Scripted agent, proxy, ledger, then a report. |
-| `chaosllm proxy` | Serve a scenario on stdio for any MCP client. |
-| `chaosllm campaign` | One forwarded call to the ledger, plus sibling checkouts when they are present. |
+| `chaos validate` | Load a scenario and report the first problem. |
+| `chaos run` | Scripted agent, proxy, ledger, then a report. |
+| `chaos proxy` | Serve a scenario on stdio for any MCP client. |
+| `chaos campaign` | One forwarded call to the ledger, plus sibling checkouts when they are present. |
 
 `target.quiet: true` discards the upstream process's stderr. The campaign uses that for slate-mcp so a tool's own traceback does not take over the terminal. A tool error is still a line in the campaign output.
 

@@ -1,4 +1,4 @@
-"""chaosllm validate, run, proxy, and campaign."""
+"""chaos validate, run, proxy, and campaign."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def main() -> None:
 
 
 def _die(exc: ChaosError) -> None:
-    typer.echo(f"chaosllm: {exc}", err=True)
+    typer.echo(f"chaos: {exc}", err=True)
     raise typer.Exit(code=exc.code)
 
 
